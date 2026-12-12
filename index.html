@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RangeLab — Solana LP Position Planner</title>
+<meta name="description" content="Compare Raydium, Orca and Meteora LP pools on Solana: fee income vs impermanent loss, with every assumption shown. Data by CoinGecko.">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1117'/%3E%3Cpath d='M6 22 Q16 4 26 22' stroke='%232ee6a8' stroke-width='2.5' fill='none'/%3E%3Cline x1='6' y1='22' x2='26' y2='22' stroke='%23f5b84c' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0b1117"/><path d="M6 22 Q16 4 26 22" stroke="#2ee6a8" stroke-width="2.5" fill="none"/><line x1="6" y1="22" x2="26" y2="22" stroke="#f5b84c" stroke-width="2"/></svg>
+    <div>
+      <h1>RangeLab</h1>
+      <p>Solana LP position planner — fees vs impermanent loss, assumptions shown</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="segmented" role="tablist" aria-label="Data mode">
+      <button id="mode-snapshot" class="seg active" data-mode="snapshot">Snapshot</button>
+      <button id="mode-proxy" class="seg" data-mode="proxy">Live · proxy</button>
+      <button id="mode-ownkey" class="seg" data-mode="ownkey">Live · own key</button>
+    </div>
+    <div id="data-status" class="data-status">Loading snapshot…</div>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<main class="layout">
+  <aside class="panel controls">
+    <h2>Position</h2>
+
+    <label class="field">
+      <span>Pair</span>
+      <select id="pair-select">
+        <option value="SOL-USDC">SOL / USDC</option>
+        <option value="SOL-BONK">SOL / BONK</option>
+        <option value="custom">Custom mints…</option>
+      </select>
+    </label>
+    <div id="custom-mints" class="hidden">
+      <label class="field"><span>Mint A</span>
+        <input id="mint-a" type="text" spellcheck="false" placeholder="So111…1112"></label>
+      <label class="field"><span>Mint B</span>
+        <input id="mint-b" type="text" spellcheck="false" placeholder="EPjF…Dt1v"></label>
+      <p class="hint">Live modes only — the snapshot contains SOL/USDC and SOL/BONK.</p>
+    </div>
+
+    <label class="field">
+      <span>Capital (USD)</span>
+      <input id="capital" type="number" min="10" step="100" value="10000">
+    </label>
+
+    <label class="field">
+      <span>Range width <output id="width-out">±25%</output></span>
+      <input id="width" type="range" min="2" max="100" step="1" value="25">
+      <span class="hint" id="width-hint"></span>
+    </label>
+
+    <label class="field">
+      <span>Horizon (days)</span>
+      <input id="horizon" type="number" min="1" max="365" step="1" value="30">
+    </label>
+
+    <h2>Assumptions you control</h2>
+    <label class="field">
+      <span>Future volume vs last 24h <output id="volfactor-out">100%</output></span>
+      <input id="volfactor" type="range" min="10" max="150" step="5" value="100">
+      <span class="hint">100% assumes yesterday's volume repeats daily. It usually doesn't — try 50%.</span>
+    </label>
+    <label class="field">
+      <span>Time in range <output id="inrange-out">80%</output></span>
+      <input id="inrange" type="range" min="0" max="100" step="5" value="80">
+      <span class="hint">Share of the horizon price stays inside your range and earns fees.</span>
+    </label>
+    <label class="check">
+      <input id="conc-credit" type="checkbox" checked>
+      <span>Concentration credit <em>(upper bound — see methodology)</em></span>
+    </label>
+
+    <div id="live-config" class="hidden">
+      <h2>Live data</h2>
+      <div id="proxy-config" class="hidden">
+        <label class="field"><span>Proxy base URL</span>
+          <input id="proxy-base" type="url" spellcheck="false" placeholder="https://your-proxy.example.com">
+        </label>
+        <p class="hint">Calls go to <code>{PROXY_BASE}/cg/…</code>. The CoinGecko key stays on the proxy server, never in this page.</p>
+      </div>
+      <div id="ownkey-config" class="hidden">
+        <label class="field"><span>Your CoinGecko API key</span>
+          <input id="own-key" type="password" autocomplete="off" placeholder="CG-…">
+        </label>
+        <p class="hint">Stored only in your browser's localStorage and sent directly to pro-api.coingecko.com.</p>
+      </div>
+      <button id="load-live" class="primary">Fetch live pools</button>
+    </div>
+
+    <div class="attribution">
+      Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>
+      (onchain pool &amp; OHLCV data). Estimates are not financial advice.
+    </div>
+  </aside>
+
+  <section class="content">
+    <div class="panel">
+      <div class="panel-head">
+        <h2 id="compare-title">Pool comparison</h2>
+        <span class="attribution-inline">Data by CoinGecko</span>
+      </div>
+      <p class="lede" id="compare-lede"></p>
+      <div class="table-wrap">
+        <table id="pool-table">
+          <thead><tr>
+            <th>Pool</th><th>Liquidity</th><th>Vol 24h</th><th>Vol/Liq</th>
+            <th>Fee tier</th><th>Base APR</th><th>Adj APR*</th>
+            <th>Fees*</th><th>Net +25%*</th><th>Break-even</th>
+          </tr></thead>
+          <tbody id="pool-rows"></tbody>
+        </table>
+      </div>
+      <p class="footnote">* Adjusted figures include the concentration factor and your time-in-range / volume
+      assumptions, and are an <strong>upper bound</strong> (see methodology). Baseline APR is the conservative
+      full-range, TVL pro-rata figure. Click a pool to inspect it. Fee tiers marked
+      <span class="tag tag-assumed">assumed</span> are DEX defaults — CoinGecko does not publish the tier for
+      these pools — and are editable per row.</p>
+    </div>
+
+    <div class="panel" id="detail-panel">
+      <div class="panel-head">
+        <h2 id="detail-title">Pool detail</h2>
+        <span class="attribution-inline">Data by CoinGecko</span>
+      </div>
+      <div id="detail-body"></div>
+    </div>
+
+    <div class="panel" id="methodology">
+      <h2>Methodology — every number, traceable</h2>
+      <div id="methodology-body"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  RangeLab · Built for the Superteam × CoinGecko Long Tail hackathon (Trading &amp; Financial Markets).
+  Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.
+  This tool estimates; it does not execute trades and is not financial advice.
+</footer>
+
+<script src="js/config.js"></script>
+<script src="js/lp-math.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

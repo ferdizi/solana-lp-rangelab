@@ -1,0 +1,6 @@
+{
+  "name": "solana-lp-rangelab",
+  "private": true,
+  "description": "RangeLab — Solana LP position planner (zero-dependency static site; Node only for tests)",
+  "scripts": { "test": "node --test" }
+}
