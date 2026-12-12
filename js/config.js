@@ -8,5 +8,5 @@
  * ?proxy=https://… , or use their own CoinGecko key (localStorage only).
  */
 window.RANGELAB_CONFIG = {
-  PROXY_BASE: ''
+  PROXY_BASE: 'https://long-tail-coingecko-proxy.vercel.app'
 };
